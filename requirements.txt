@@ -1,0 +1,36 @@
+# Elsewhere - Python dependencies (Phase 1-2)
+#
+# PyTorch and torchvision are NOT listed here on purpose: the CUDA build must be
+# installed from PyTorch's own package index (see README "Setup"). Installing
+# them from this file would pull the CPU-only build from PyPI.
+#
+# Later phases add: fastapi, uvicorn, python-multipart (Phase 5).
+
+# Numerical / data handling
+numpy>=2.1
+pandas>=2.2
+pyarrow>=17.0          # Parquet files for the filtered metadata
+
+# Images
+pillow>=11.0
+
+# Pretrained CLIP image encoders (ViT-B/32 etc.)
+open_clip_torch>=2.29
+
+# Selective dataset download from Hugging Face
+huggingface_hub>=0.26
+
+# Experiment configuration, logging and progress bars
+pyyaml>=6.0
+tensorboard>=2.18
+tqdm>=4.66
+
+# Exploration and plots
+matplotlib>=3.9
+ipykernel>=6.29        # lets VS Code / Jupyter run notebooks in our .venv
+nbformat>=5.10         # read/write notebooks from scripts
+nbclient>=0.10         # execute notebooks headlessly so committed outputs are real
+
+# Testing (geopy is only used to cross-check our own Haversine implementation)
+pytest>=8.3
+geopy>=2.4

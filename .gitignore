@@ -1,0 +1,43 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# --- Virtual environment ---------------------------------------------------
+.venv/
+venv/
+
+# --- Secrets / local settings ----------------------------------------------
+.env
+
+# --- Data: never commit the dataset (CC-BY-SA images, hundreds of GB) ------
+# Keep the folder structure (.gitkeep) but ignore everything inside.
+data/raw/*
+data/processed/*
+data/samples/*
+!data/**/.gitkeep
+*.zip
+*.parquet
+*.csv
+
+# --- Model artefacts and generated outputs ---------------------------------
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npy
+*.npz
+runs/
+experiments/*/checkpoints/
+experiments/*/embeddings/
+
+# Experiment configs and metrics (small JSON/YAML) ARE committed on purpose,
+# so results in the README can be traced back to the run that produced them.
+
+# --- OS / editor -----------------------------------------------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

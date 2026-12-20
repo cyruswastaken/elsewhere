@@ -1,0 +1,17 @@
+name: clip_q250_20_linear
+backbone: clip_vitb32
+geocells: q250_20
+train:
+  epochs: 30
+  batch_size: 512
+  lr: 0.001
+  weight_decay: 0.0001
+  hidden: 0
+  dropout: 0.0
+  seed: 42
+_environment:
+  created_at: '2026-12-19T19:15:05+00:00'
+  git_commit: 1127e2b
+  python: 3.14.7
+  torch: 2.11.0+cu128
+  gpu: NVIDIA GeForce RTX 3050 Laptop GPU

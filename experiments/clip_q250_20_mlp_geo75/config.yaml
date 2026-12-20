@@ -1,0 +1,19 @@
+name: clip_q250_20_mlp_geo75
+backbone: clip_vitb32
+geocells: q250_20
+train:
+  epochs: 30
+  batch_size: 512
+  lr: 0.001
+  weight_decay: 0.05
+  hidden: 1024
+  dropout: 0.3
+  label_smoothing: 0.0
+  geo_tau_km: 75
+  seed: 42
+_environment:
+  created_at: '2026-12-19T19:21:32+00:00'
+  git_commit: 1127e2b
+  python: 3.14.7
+  torch: 2.11.0+cu128
+  gpu: NVIDIA GeForce RTX 3050 Laptop GPU

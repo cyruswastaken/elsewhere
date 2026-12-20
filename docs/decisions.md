@@ -47,3 +47,46 @@ A running log of the main technical decisions, each with its reasoning. New entr
   - Always report test metrics alongside validation metrics, and expect test to be worse.
   - Country-balanced training is a Phase 3 candidate.
 
+### D9 — Our own quadtree cells; predict the cell's training-image centroid (2026-12-20)
+- **Decision:**
+  - Build the cells ourselves from the 90k training coordinates. We don't use the dataset's precomputed `quadtree_*` columns.
+  - When a cell is predicted, return the spherical mean of that cell's training images.
+  - Return the cell's most common country as the country prediction.
+- **Why:**
+  - Our own cells match the data we actually train on and are easy to explain.
+  - The centroid is where the photos actually are (roads, towns). A cell's box centre can be in the sea.
+  - Taking the country from the cell needs no external reverse-geocoding service.
+- **Resolution:** to be chosen on validation, from q500_30 / q250_20 / q100_10 (see docs/experiments.md, E0).
+
+### D10 — Embeddings cached as float16 (2026-12-20)
+- **Decision:** Store backbone outputs as float16 `.npy` arrays, with an ids array stored alongside to check alignment.
+- **Why:** Half the disk and RAM of float32. The precision lost (~3 significant digits) is far below what matters for similarity search or a linear head.
+
+
+### D11 — Phase 2 model: MLP head with geographic soft labels + retrieval refinement (2026-12-20)
+- **Decision:** The reference model is the hybrid:
+  - CLIP ViT-B/32 features
+  - q100_10 geocells
+  - MLP head trained on geo soft labels with τ = 40 km
+  - re-ranking of the top 100 retrieved training images
+- **Why:**
+  - Best validation median (243 km) and best test results of everything we tried: 1,147 km median, 45.2% country, 5.5% within 25 km.
+  - It covers every output the app needs: top-k cells → candidate regions; the classifier's probability → confidence; the chosen neighbour → precise coordinates.
+- See docs/experiments.md, E3–E4.
+
+### D12 — Geographic soft labels instead of one-hot targets (2026-12-20)
+- **Decision:** Each training target spreads probability over cells in proportion to `exp(-distance / τ)` from the true location.
+- **Why:**
+  - One-hot cross-entropy treats a neighbouring cell as just as wrong as another continent.
+  - Distance-aware targets cut the validation median from 340 to 252 km.
+  - Uniform label smoothing gave no gain.
+
+### D13 — Known limitation: photographer shortcut (2026-12-20)
+- **Finding:** On test, accuracy is far higher when the photographer also appears in training: 48.3% vs 17.4% country accuracy. Most confident failures show a car bonnet or camera mount. The model partly identifies *who* took the photo (camera, vehicle) rather than *where*.
+- **Consequences:**
+  1. Validation and test numbers overstate performance on photos from new people, which is exactly the app's use case. The README and app must say so.
+  2. Candidate fixes for Phase 3:
+     - a validation split grouped by photographer, for honest model selection
+     - cropping the bottom of dashcam frames
+     - augmentations that hide the vehicle
+     - partially fine-tuning the backbone, so it learns scene content rather than camera identity

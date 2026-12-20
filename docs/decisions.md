@@ -123,3 +123,20 @@ A running log of the main technical decisions, each with its reasoning. New entr
   - the bottom-crop variant: worse on every method (E8)
   - the fine-tuned q300 head used directly: 731 km in the hybrid
   - more fine-tuning epochs: a small expected gain for another hour of GPU time; left as optional later work
+
+### D18 — One calibration temperature per reported confidence (2026-12-20)
+- **Decision:**
+  - The app reports `p_country` (predicted country is right) and `p_750km` (photo is within 750 km), each scaled by its own temperature. Each temperature is fitted on validation by minimising the binary log-loss of its event.
+  - Per-candidate probabilities use the geocell temperature, fitted by geocell NLL.
+  - Bands for the app: low < 0.3, medium 0.3–0.6, high ≥ 0.6 on `p_country`.
+- **Why:** One temperature fitted on geocell NLL (the textbook method) left the derived country probability miscalibrated: ECE 0.083 on validation, against 0.021 with its own temperature (E13).
+- **Target:** Validation contains only photographers unseen in training, so the calibration targets new users. It is not perfect on test's unseen photographers, which are harder than validation's: ECE 0.099, still over-confident. The app therefore shows bands rather than exact percentages and always says the prediction is an estimate.
+
+### D19 — Group by continent and climate; leave out three unverifiable metadata columns (2026-12-20)
+- **Decision:**
+  - Results are grouped by continent, using a hand-written ISO-code table (`ml/geo/continents.py`, tested to cover every country in our data), and by Köppen–Geiger climate group.
+  - OSV-5M's `drive_side`, `land_cover` and `dist_sea` columns are not used.
+- **Why:**
+  - The climate codes were checked against known countries: Egypt → BWh, Finland → Dfc, Great Britain → Cfb.
+  - `drive_side` marks Great Britain like the US (right-hand traffic), while India, Japan and Australia are correctly marked left. It is unreliable.
+  - We could not verify the code meanings of `land_cover` or the units of `dist_sea` from the data alone.

@@ -28,19 +28,7 @@ from ml.geo.geocells import Geocells  # noqa: E402
 from ml.models.heads import CellClassifier  # noqa: E402
 from ml.training.classifier import TrainConfig, evaluate_classifier, train_classifier  # noqa: E402
 from ml.training.data import DEFAULT_SUBSET, geocell_dir, load_split_data  # noqa: E402
-from ml.training.records import run_dir, save_config, save_metrics  # noqa: E402
-
-
-def load_trained(name: str, device: str):
-    """Rebuild a trained head and its geocells from experiments/<name>/."""
-    d = run_dir(name)
-    cfg = yaml.safe_load((d / "config.yaml").read_text(encoding="utf-8"))
-    cells = Geocells.load(geocell_dir(cfg["geocells"], cfg.get("subset", DEFAULT_SUBSET)))
-    ckpt = torch.load(d / "checkpoints" / "model.pt", map_location=device)
-    tc = TrainConfig(**cfg.get("train", {}))
-    model = CellClassifier(ckpt["dim"], cells.num_classes, tc.hidden, tc.dropout).to(device)
-    model.load_state_dict(ckpt["state_dict"])
-    return cfg, cells, model.eval()
+from ml.training.records import load_trained, run_dir, save_config, save_metrics  # noqa: E402,F401
 
 
 def main() -> int:

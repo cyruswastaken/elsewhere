@@ -62,3 +62,22 @@ def save_metrics(name: str, split: str, metrics: dict) -> Path:
 def load_metrics(name: str, split: str) -> dict | None:
     path = EXPERIMENTS_DIR / name / f"metrics_{split}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def load_trained(name: str, device: str):
+    """Rebuild a trained head and its geocells from experiments/<name>/."""
+    import torch
+
+    from ml.geo.geocells import Geocells
+    from ml.models.heads import CellClassifier
+    from ml.training.classifier import TrainConfig
+    from ml.training.data import DEFAULT_SUBSET, geocell_dir
+
+    d = run_dir(name)
+    cfg = yaml.safe_load((d / "config.yaml").read_text(encoding="utf-8"))
+    cells = Geocells.load(geocell_dir(cfg["geocells"], cfg.get("subset", DEFAULT_SUBSET)))
+    ckpt = torch.load(d / "checkpoints" / "model.pt", map_location=device)
+    tc = TrainConfig(**cfg.get("train", {}))
+    model = CellClassifier(ckpt["dim"], cells.num_classes, tc.hidden, tc.dropout).to(device)
+    model.load_state_dict(ckpt["state_dict"])
+    return cfg, cells, model.eval()

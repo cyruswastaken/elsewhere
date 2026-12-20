@@ -60,3 +60,22 @@ def spherical_mean(lat, lon) -> tuple[float, float]:
     v = latlon_to_xyz(lat, lon).mean(axis=0)
     mlat, mlon = xyz_to_latlon(v)
     return float(mlat), float(mlon)
+
+
+def nearest_distance_km(query_lat, query_lon, ref_lat, ref_lon, device: str = "cpu",
+                        chunk: int = 4096) -> np.ndarray:
+    """Great-circle distance from each query point to its nearest reference point.
+
+    Brute force on unit vectors: the nearest point has the largest dot product,
+    and arccos of that dot is the central angle. Used to measure how well the
+    training data covers each test location.
+    """
+    import torch
+
+    ref = torch.from_numpy(latlon_to_xyz(ref_lat, ref_lon)).to(device, torch.float32)
+    q = latlon_to_xyz(query_lat, query_lon)
+    out = []
+    for s in range(0, len(q), chunk):
+        dots = torch.from_numpy(q[s:s + chunk]).to(device, torch.float32) @ ref.T
+        out.append(dots.max(dim=1).values.clamp(-1, 1).acos().cpu().numpy())
+    return np.concatenate(out).astype(np.float64) * EARTH_RADIUS_KM

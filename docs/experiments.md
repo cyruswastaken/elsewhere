@@ -282,3 +282,142 @@ Models were selected on v2 validation and evaluated on test **once**, with `scri
 - Most of the gain on *unseen* photographers came from more data plus photographer-grouped validation (17% → 28% country).
 - Fine-tuning helped seen photographers more (540 → 468 km) than unseen ones (2,463 → 2,428 km). The model is still learning some photographer-specific cues, and generalising to new photographers remains the main open problem.
 - The validation (712 km) and test (690 km) medians are now close. Photographer-grouped validation predicts test performance much better than Phase 2's sequence-grouped split did (243 km val vs 1,147 km test).
+
+---
+
+# Phase 4 — Geospatial analysis
+
+Every analysis covers the selected model (D17): the hybrid on `v2_ftfeat_q100_10_mlp_geo40`, k = 100, T = 0.05.
+- Per-image predictions come from `scripts/predict_split.py`.
+- Every number below is an output of `notebooks/03_geospatial_analysis.ipynb`.
+- Test was already used once for the Phase 3 evaluation (E10). Phase 4 only *analyses* those test predictions; nothing was re-selected on test. The confidence temperatures were fitted on validation only.
+
+## E11 — Full outputs: region, city, candidates (2026-12-20)
+
+The prediction is a training image's location, so its region, sub-region and city labels come with it. Candidates: up to 5 locations at least 100 km apart, in hybrid-score order (candidate 1 = the prediction).
+
+| | Median | Country | Region | City | ≤25 km | ≤750 km | Best of 5: median | Best of 5: ≤750 km |
+|---|---|---|---|---|---|---|---|---|
+| val (all unseen photographers) | 712 km | 44.8% | 14.5% | 1.2% | 4.6% | 51.5% | 249 km | 75.2% |
+| test | 690 km | 53.2% | 27.6% | 8.5% | 10.5% | 51.2% | 220 km | 67.8% |
+| test, seen photographers (83%) | 468 km | 58.2% | 32.1% | 10.1% | 12.5% | 56.3% | 138 km | 72.4% |
+| test, unseen photographers (17%) | 2,428 km | 28.7% | 5.5% | 0.7% | 0.6% | 26.1% | 896 km | 45.7% |
+
+Best of the first k candidates on test:
+
+| k | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| median | 690 km | 420 km | 313 km | 255 km | 220 km |
+| ≤100 km | 24.3% | 31.0% | 34.7% | 37.2% | 38.9% |
+| ≤750 km | 51.2% | 58.3% | 62.8% | 65.7% | 67.8% |
+
+**Finding:** the alternatives carry real information. A user looking at all 5 candidates has a 68% chance that one of them is within 750 km. That is why the app will show them.
+
+## E12 — Where the model fails (2026-12-20)
+
+**By continent (test):**
+
+| Continent | Test images | Train share | Test share | Median | Country | ≤25 km | Median distance to nearest train image |
+|---|---|---|---|---|---|---|---|
+| Europe | 10,019 | 40.7% | 20.0% | 353 km | 57.2% | 12.7% | 7 km |
+| Oceania | 4,162 | 4.1% | 8.3% | 386 km | 78.4% | 11.1% | 14 km |
+| North America | 10,370 | 29.9% | 20.7% | 516 km | 67.8% | 10.9% | 11 km |
+| Asia | 11,176 | 14.9% | 22.4% | 1,298 km | 41.5% | 9.0% | 16 km |
+| Africa | 8,576 | 4.1% | 17.2% | 1,348 km | 38.5% | 9.6% | 24 km |
+| South America | 5,697 | 6.3% | 11.4% | 1,531 km | 46.1% | 9.7% | 19 km |
+
+- Europe and North America make up 71% of the training data but only 41% of test. Africa makes up 4% of train but 17% of test.
+- Oceania is the exception: little data, but high country accuracy, because Australia and New Zealand look distinctive and are large.
+- Across 118 countries with ≥ 50 test images, training images per country and country accuracy have a Spearman correlation of **0.64**.
+- Best countries (≥ 300 test images): AU 91%, PK 83%, JP 83%, US 82%, FI 81%.
+- Worst: KZ 17%, MG 23%, NG 25%, ID 25%, CD 26%.
+
+**By climate (Köppen–Geiger group of the true location):**
+
+| Group | Median | Country |
+|---|---|---|
+| D continental | 413 km | 64.1% |
+| C temperate | 427 km | 57.6% |
+| E polar | 550 km | 49.1% |
+| B arid | 745 km | 53.0% |
+| A tropical | 1,818 km | 40.3% |
+
+Tropical locations are the hardest. That is largely the same imbalance as the continent table (they are under-represented in training), plus tropical roadsides look alike across continents.
+
+**Coverage and photographer are separate effects** (test, median error by distance to the nearest training image):
+
+| Nearest train image | Seen photographer | Unseen photographer |
+|---|---|---|
+| < 1 km | 134 km (68.9%) | 1,313 km (35.2%) |
+| 1–5 km | 159 km (67.5%) | 1,303 km (37.0%) |
+| 5–25 km | 317 km (61.6%) | 1,500 km (36.0%) |
+| 25–100 km | 908 km (51.6%) | 2,660 km (29.5%) |
+| 100–500 km | 3,085 km (29.7%) | 4,164 km (15.7%) |
+| > 500 km | 5,144 km (9.5%) | 5,286 km (4.3%) |
+
+(country accuracy in brackets)
+
+- Even when a training image lies less than 1 km away, unseen photographers get a 1,313 km median, against 134 km for seen ones.
+- The photographer shortcut is therefore real and not a side effect of coverage. Both effects add up.
+
+**When the country is wrong (46.8% of test):**
+- only 7.7% of these predictions are within 500 km, i.e. a neighbouring country
+- 45.1% are on the right continent
+- 49.1% are more than 5,000 km off
+
+Errors are mostly not near-misses at borders. They are confusions between look-alike landscapes on different continents.
+
+The most common confusion is US ↔ Canada (438 + 355 images). The rest are dominated by **predicting the US**: RU→US 254, KZ→US 234, MX→US 196, AR→US 174, ZA→US 152, BR→US 141. The US is 25.8% of the training images, so it acts as a default guess for generic roads.
+
+Continent confusion matrix (rows: true continent; % of its test images):
+- Europe is predicted as Europe 86.6% of the time.
+- South America only 57.5%: 16.1% of its images are predicted as North America.
+
+## E13 — Confidence calibration (2026-12-20)
+
+**Method:** each reported confidence gets its own temperature (D18), fitted on validation by minimising that event's log-loss:
+- `p_country`, P(predicted country right): T = 1.32
+- `p_750km`, P(within 750 km): T = 1.32
+- `p_cell`, the geocell probability: T = 1.65, fitted by geocell NLL
+
+The first attempt, one temperature fitted on geocell NLL (T = 1.65), made `p_country` *under*-confident on validation (ECE 0.064 → 0.083). Calibrating a fine-grained distribution does not calibrate quantities summed from it.
+
+**ECE** (expected calibration error; 0 = perfect), raw (T = 1) → calibrated:
+
+| Split | p_country | p_750km | Mean p_country vs observed |
+|---|---|---|---|
+| val (fit set) | 0.064 → **0.021** | 0.090 → **0.025** | 0.43 vs 0.45 |
+| test | 0.089 → 0.083 | 0.112 → 0.075 | 0.46 vs 0.53 (under-confident) |
+| test, unseen photographers | 0.173 → 0.099 | 0.218 → 0.134 | 0.35 vs 0.29 (over-confident) |
+
+- Calibration helps everywhere, but test is not distributed like validation, so no single temperature fits it.
+- On test the confidences are too low for photographers seen in training and still too high for unseen ones.
+- Test's unseen photographers are harder than validation's (28.7% vs 44.8% country accuracy). They come from the under-covered, more southern test distribution (D13, E12).
+
+**Is the confidence useful?** Yes, it ranks well. On test, answering only the most confident 20% of images:
+- all of test: 92.5% country accuracy and a 136 km median, against 53.2% / 690 km when answering everything
+- unseen photographers only: 62.6% and 929 km, against 28.7% / 2,428 km
+
+Proposed confidence bands for the app (thresholds set before looking at test):
+
+| p_country band | val: share / country acc | test: share / country acc / median | test unseen: share / country acc |
+|---|---|---|---|
+| low (< 0.3) | 43% / 17.8% | 41% / 29.7% / 2,097 km | 53% / 16.0% |
+| medium (0.3–0.6) | 27% / 45.8% | 24% / 49.5% / 830 km | 27% / 28.1% |
+| high (≥ 0.6) | 30% / 82.9% | 35% / 82.8% / 201 km | 21% / 61.7% |
+
+## E14 — What the failures look like (2026-12-20)
+
+- **Confident failures** (p_country ≥ 0.7, wrong country, > 2,000 km off) are 1,188 images, 2.4% of test.
+- **How they differ from the rest of test:**
+  - their photographer is unseen more often: 25% vs 17%
+  - they lie further from training data: median nearest training image 26 km vs 14 km
+  - they are rarely on the right continent: 20% vs 74%
+- **Most common confusions:** ZA→US 83, AR→US 70, CN→US 63, KZ→US 61, BR→US 48, CA→US 44. The "default to the US" bias from E12 is strongest among the confident failures.
+- **The random gallery** (`docs/figures/p4_gallery_failures.jpg`) shows mostly generic two-lane highways under open sky, often through a windscreen. Several Argentine and Brazilian roads have yellow centre lines, which in the training data mostly appear in the US.
+- **Confident city-level hits from unseen photographers** are rare: only 13 of 8,497 images with p_country ≥ 0.6 and < 25 km error (`p4_gallery_successes.jpg`).
+
+**Implications for the app (Phase 5):**
+- Always show the confidence band and the alternative candidates.
+- For "low", say that the photo resembles several regions and the location is uncertain.
+- Never present a single point as the answer.

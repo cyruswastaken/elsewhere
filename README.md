@@ -2,7 +2,7 @@
 
 **Visual geolocation from a single photograph.** Elsewhere looks at a street-level photo and estimates where on Earth it was taken. It returns coordinates, country and region, several candidate locations and a confidence for each.
 
-> Status: **Phase 3 complete (model improvement).** Next: Phase 4 (geospatial analysis).
+> Status: **Phase 4 complete (geospatial analysis).** Next: Phase 5 (web app).
 
 ---
 
@@ -31,7 +31,32 @@ These are test results on 50,000 held-out OSV-5M images (test shard 00). Each mo
 - **Cropping out the car bonnet hurt every model.** The bottom of a street-level frame (road surface, markings) carries real location information.
 - **Limitation:** the model still partly recognises *photographers* (camera, car, framing) rather than places. For unseen photographers the median error is 2,428 km and country accuracy is 28.7%.
 
-![Error vs training-data density](docs/figures/error_vs_train_density.png)
+## Where it works and where it fails
+
+Full analysis: [notebooks/03_geospatial_analysis.ipynb](notebooks/03_geospatial_analysis.ipynb). Summary in [docs/experiments.md](docs/experiments.md) (E11–E14).
+
+Beyond the single best guess, the model returns the predicted **region and city** and up to **5 candidate locations**. On test, the region is right 27.6% of the time. The closest of the 5 candidates has a 220 km median error (the single guess: 690 km), and it is within 750 km for 68% of images.
+
+![Median error per 5° square and training coverage](docs/figures/p4_error_grid_map.png)
+
+- **Accuracy follows the training data.**
+  - Europe, North America and Oceania: 353–516 km median.
+  - Asia, Africa and South America: 1,298–1,531 km.
+  - Africa is 17% of test but only 4% of training images. Per country, training-set size and accuracy correlate at 0.64 (Spearman).
+- **Two separate causes of error.**
+  - Distance to the nearest training image matters.
+  - Photographers the model hasn't seen matter even more. Even with a training image under 1 km away, their median error is 1,313 km, against 134 km for photographers seen in training.
+- **When the country is wrong, it is usually badly wrong.** Only 8% of wrong-country predictions land within 500 km; 49% are over 5,000 km away. Generic highways are often mistaken for the US, which supplies a quarter of the training images.
+
+![Error vs coverage, seen vs unseen photographers](docs/figures/p4_coverage_vs_photographer.png)
+
+**Confidence.** Each confidence is calibrated on validation photographers the model has never seen. Its strength is ranking:
+- The 20% of test images with the highest country confidence get the country right 92.5% of the time.
+- For photographers the model hasn't seen, the confidences are still somewhat too high: they average 35%, and 29% are right.
+
+The app will therefore show low / medium / high bands and the alternative candidates, not a single "answer".
+
+![Calibration](docs/figures/p4_calibration.png)
 
 ## How it works
 
@@ -127,6 +152,14 @@ python scripts/evaluate_test.py --head v2_ftfeat_q100_10_mlp_geo40 --hybrid-k 10
 
 `finetune.py --smoke` runs a 2,000-image check of memory and speed first.
 
+## Reproducing the Phase 4 analysis
+
+```powershell
+python scripts/predict_split.py --head v2_ftfeat_q100_10_mlp_geo40 --fit-calibration   # ~1.5 min
+```
+
+Then run `notebooks/03_geospatial_analysis.ipynb`. It reads the saved predictions and writes the `docs/figures/p4_*` figures.
+
 ## Data at a glance
 
 The development subset has 100k train and 50k test images. Full details are in [docs/data_exploration.md](docs/data_exploration.md).
@@ -147,12 +180,12 @@ ml/
   datasets/   Dataset loading over the OSV-5M subset
   models/     Prediction heads and retrieval index
   training/   Training loops
-  evaluation/ Geographic metrics
-  inference/  Single-image prediction
+  evaluation/ Geographic metrics, confidence calibration
+  inference/  Geolocator: prediction, region/city, candidates, calibrated confidence
 configs/      YAML experiment configs (one file per run)
 data/         raw/ processed/ samples/  (git-ignored)
 experiments/  Per-run configs and metrics (checkpoints git-ignored)
-notebooks/    Exploration notebooks
+notebooks/    Data exploration, error analysis (Phase 2), geospatial analysis (Phase 4)
 scripts/      Command-line utilities (download, subset building, checks)
 tests/        Pytest test suite
 docs/         Design decisions and experiment log

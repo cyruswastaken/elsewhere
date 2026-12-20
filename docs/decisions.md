@@ -90,3 +90,36 @@ A running log of the main technical decisions, each with its reasoning. New entr
      - cropping the bottom of dashcam frames
      - augmentations that hide the vehicle
      - partially fine-tuning the backbone, so it learns scene content rather than camera identity
+
+### D14 — Phase 3 data: 300k training images, validation grouped by photographer (2026-12-20)
+- **Decision:**
+  - Download train shards 02–05, giving 300k train-pool images (D1 is extended).
+  - Build `osv5m_subset_v2` with `scripts/build_subset.py --group-col creator_id`: no photographer appears in both train and validation.
+  - Photographers holding more than 0.5% of the pool always stay in train, so validation covers many photographers instead of a few prolific ones.
+  - The test set is unchanged (test shard 00).
+- **Why:**
+  - Error grows steeply with distance to the nearest training image (E6), so more data is the most direct fix.
+  - Grouping by photographer makes validation measure what the app faces: photos from people the model has never seen (D13).
+  - Phase 2 results stay reproducible: `osv5m_subset` is untouched, and the split function's default behaviour is unchanged and tested.
+
+### D15 — Embedding cache keyed by shard and image id (2026-12-20)
+- **Decision:** Embeddings are stored per downloaded zip shard (`embeddings/<backbone>/train_03.npy` + ids) and gathered by image id for any split.
+- **Why:** The v2 split re-partitions the same images. Per-split caches would have meant re-running the backbone on 100k images we had already embedded. The Phase 2 files were converted without re-extraction, and the k-NN result reproduced exactly (653 km).
+
+### D16 — Fine-tune only CLIP's last block, with anti-shortcut augmentation (2026-12-20)
+- **Decision:**
+  - Unfreeze the last of CLIP ViT-B/32's 12 transformer blocks, plus its final layer norm and projection.
+  - Train them jointly with the geocell head, warm-started from the cached-feature head.
+  - Training augmentation: keep the top 75% of the frame, random resized crop, mild colour jitter. No horizontal flip.
+- **Why:**
+  - It fits in 4 GB of VRAM: frozen blocks store no activations, and only ~7M of ~88M parameters get optimiser state.
+  - The augmentations hide photographer signatures (bonnet, framing, colour rendition).
+  - Flipping is excluded because it would destroy real geographic cues: driving side and text direction.
+
+### D17 — Phase 3 model selection (2026-12-20)
+- **Decision:** The selected model is the hybrid `v2_ftfeat_q100_10_mlp_geo40` (k = 100, T = 0.05). It uses an MLP geocell head on q100_10 cells, trained on embeddings from the last-block fine-tuned CLIP (`ft_v2_ft_clip_q300_30`), and refined by k-NN over the same embeddings. It becomes the default model for the Phase 5 app.
+- **Why:** It has the best v2 validation median (712 km vs 726 km frozen). It was then evaluated on test once: 690 km median, 53.2% country.
+- **Not chosen:**
+  - the bottom-crop variant: worse on every method (E8)
+  - the fine-tuned q300 head used directly: 731 km in the hybrid
+  - more fine-tuning epochs: a small expected gain for another hour of GPU time; left as optional later work

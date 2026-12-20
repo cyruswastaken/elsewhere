@@ -2,35 +2,40 @@
 
 **Visual geolocation from a single photograph.** Elsewhere looks at a street-level photo and estimates where on Earth it was taken. It returns coordinates, country and region, several candidate locations and a confidence for each.
 
-> Status: **Phase 2 complete (baselines trained and evaluated).** Next: Phase 3 (model improvement).
+> Status: **Phase 3 complete (model improvement).** Next: Phase 4 (geospatial analysis).
 
 ---
 
 ## Results so far
 
-These are test results on 50,000 held-out OSV-5M images (test shard 00). The models were trained on 90,000 images and chosen on a separate validation split. Full log: [docs/experiments.md](docs/experiments.md).
+These are test results on 50,000 held-out OSV-5M images (test shard 00). Each model was chosen on its validation split first and evaluated on test once. Full log: [docs/experiments.md](docs/experiments.md).
 
-| Model | Median error | ≤25 km | ≤750 km | Country |
-|---|---|---|---|---|
-| Fixed guess (no image) | 6,211 km | 0.0% | 0.7% | 0.0% |
-| ResNet-50 (ImageNet) + linear geocell classifier | 4,269 km | 0.2% | 20.6% | 23.7% |
-| CLIP + nearest-neighbour retrieval | 2,163 km | 4.8% | 31.5% | 34.8% |
-| CLIP + linear geocell classifier | 1,461 km | 1.5% | 37.7% | 39.7% |
-| CLIP + MLP classifier with geographic soft labels | 1,166 km | 1.7% | 42.3% | 43.9% |
-| **CLIP + classifier + retrieval refinement (hybrid)** | **1,147 km** | **5.5%** | **43.0%** | **45.2%** |
+**Unseen photographers** are test images whose photographer has no photo in the training data. This is the honest estimate for photos from new users.
+
+| Model | Training images | Median error | ≤25 km | ≤750 km | Country | Country, unseen photographers |
+|---|---|---|---|---|---|---|
+| Fixed guess (no image) | 90k | 6,211 km | 0.0% | 0.7% | 0.0% | – |
+| ResNet-50 (ImageNet) + linear classifier | 90k | 4,269 km | 0.2% | 20.6% | 23.7% | – |
+| CLIP + nearest-neighbour retrieval | 90k | 2,163 km | 4.8% | 31.5% | 34.8% | – |
+| CLIP + linear geocell classifier | 90k | 1,461 km | 1.5% | 37.7% | 39.7% | – |
+| Phase 2 best: CLIP + soft-label MLP + retrieval (hybrid) | 90k | 1,147 km | 5.5% | 43.0% | 45.3% | 17.4% |
+| Phase 3: same hybrid, more data, photographer-grouped validation | 270k | 766 km | 9.6% | 49.7% | 51.8% | 28.1% |
+| **Phase 3: hybrid on CLIP with its last block fine-tuned** | 270k | **690 km** | **10.5%** | **51.2%** | **53.2%** | **28.7%** |
 
 **Key findings:**
 - **CLIP features carry far more location information than ImageNet ResNet-50 features.**
-- **Distance-aware (soft) training targets** were the biggest single improvement.
-- **Retrieval refinement** turns region-level guesses into city-level hits: ≤25 km accuracy roughly triples, from 1.7% to 5.5%.
-- **The gap between validation and test comes mostly from training-data coverage.** Errors grow steeply when no training image is nearby.
-- **Limitation:** the model partly recognises *photographers* (dashcam, car bonnet) rather than places. On test images from photographers not seen in training, country accuracy is only 17.4%.
+- **Distance-aware (soft) training targets** were the biggest single modelling improvement.
+- **Retrieval refinement** turns region-level guesses into city-level hits; ≤25 km accuracy is several times higher than with the classifier alone.
+- **More data mattered most in Phase 3.** Tripling the training images cut the median error by a third, because errors grow steeply where no training image is nearby.
+- **Fine-tuning CLIP's last block** (10% of its weights) gave a further, smaller gain, about 10% on test median.
+- **Cropping out the car bonnet hurt every model.** The bottom of a street-level frame (road surface, markings) carries real location information.
+- **Limitation:** the model still partly recognises *photographers* (camera, car, framing) rather than places. For unseen photographers the median error is 2,428 km and country accuracy is 28.7%.
 
 ![Error vs training-data density](docs/figures/error_vs_train_density.png)
 
 ## How it works
 
-1. A pretrained **CLIP ViT-B/32** image encoder turns each photo into a 512-number embedding. The encoder stays frozen, so this is transfer learning with no full training run.
+1. A pretrained **CLIP ViT-B/32** image encoder turns each photo into a 512-number embedding. Only its last transformer block is fine-tuned on geolocation (Phase 3). The rest stays frozen, so training fits a 4 GB laptop GPU.
 2. The world is divided into **adaptive geocells** with a quadtree, which uses smaller cells where training photos are dense. A small classifier predicts which cell a photo belongs to.
 3. A second method, **k-nearest-neighbour retrieval**, finds the most similar training photos and uses their known coordinates.
 4. Both are scored by **great-circle (Haversine) error in kilometres** on a held-out test set.
@@ -101,6 +106,26 @@ python scripts/summarize_experiments.py
 ```
 
 Add `--split test` (or `--eval-test` for `train_head.py`) only for final evaluations. TensorBoard curves: `tensorboard --logdir runs`.
+
+## Reproducing the Phase 3 results
+
+Download four more train shards (~9.4 GB), then build the photographer-grouped subset (270k train / 30k val):
+
+```powershell
+python scripts/download_subset.py --train-shards 2 3 4 5 --test-shards --skip-metadata
+python scripts/build_subset.py --name osv5m_subset_v2 --group-col creator_id --max-group-fraction 0.005
+python scripts/build_geocells.py --subset osv5m_subset_v2 --max-per-cell 300 --min-per-cell 30
+python scripts/build_geocells.py --subset osv5m_subset_v2 --max-per-cell 100 --min-per-cell 10
+python scripts/extract_embeddings.py --backbone clip_vitb32
+python scripts/train_head.py --config configs/v2_clip_q300_30_mlp_geo40.yaml
+python scripts/finetune.py --config configs/v2_ft_clip_q300_30.yaml            # ~65 min on an RTX 3050
+python scripts/extract_embeddings.py --backbone ft_v2_ft_clip_q300_30 --workers 4
+python scripts/train_head.py --config configs/v2_ftfeat_q100_10_mlp_geo40.yaml
+python scripts/run_hybrid.py --head v2_ftfeat_q100_10_mlp_geo40 --k 100
+python scripts/evaluate_test.py --head v2_ftfeat_q100_10_mlp_geo40 --hybrid-k 100
+```
+
+`finetune.py --smoke` runs a 2,000-image check of memory and speed first.
 
 ## Data at a glance
 

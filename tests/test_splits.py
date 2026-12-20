@@ -49,3 +49,20 @@ def test_different_seed_gives_different_split(frame):
 def test_rejects_bad_fraction(frame):
     with pytest.raises(ValueError):
         group_split(frame, val_fraction=1.5)
+
+
+def test_greedy_reaches_target_despite_huge_groups():
+    # One "photographer" with 40% of all images plus many small ones.
+    df = pd.DataFrame({"id": np.arange(1000), "creator": ["big"] * 400 + [f"c{i % 150}" for i in range(600)]})
+    train, val = group_split(df, group_col="creator", val_fraction=0.1, seed=0, greedy=True,
+                             max_group_fraction=0.05)
+    assert "big" in set(train["creator"])          # too large: always kept in train
+    assert 0.09 <= len(val) / len(df) <= 0.10
+    assert set(train["creator"]).isdisjoint(set(val["creator"]))
+
+
+def test_default_behaviour_unchanged(frame):
+    # Phase 1/2 subsets were built with the prefix rule; it must stay identical.
+    _, a = group_split(frame, val_fraction=0.2, seed=1)
+    _, b = group_split(frame, val_fraction=0.2, seed=1, greedy=False, max_group_fraction=None)
+    assert set(a["id"]) == set(b["id"])

@@ -179,3 +179,106 @@ The app can show this probability as a confidence indicator, with bands describe
 **4. Typical confusions** are neighbours or look-alikes: Canada↔US (609 + 316 images), Russia→US/Sweden/Finland, Mexico/Argentina/Kazakhstan→US, DR Congo→Zambia/Uganda. Many errors fall back to the US, the most common training country.
 
 ![Test error map](figures/test_error_map.png)
+
+---
+
+# Phase 3
+
+## Setup changes (D14–D16)
+
+| | Phase 2 (`osv5m_subset`) | Phase 3 (`osv5m_subset_v2`) |
+|---|---|---|
+| Train-pool shards | 00–01 (100k) | 00–05 (300k) |
+| Train / val | 90k / 10k | 270k / 30k |
+| Validation grouped by | capture sequence | **photographer** (no photographer appears in both train and val) |
+| Test | shard 00, 50k images | unchanged |
+
+**Validation numbers from the two phases are not comparable.** v2 validation contains only photographers the model has never seen, so it is much harder. That is the intended effect.
+
+## E7 — More data: lower error floor (2026-12-20)
+
+| Cells (v2) | Classes | Median imgs/class | Oracle val median | Oracle test median | Oracle test ≤25 km |
+|---|---|---|---|---|---|
+| q300_30 | 2,056 | 115 | 38.8 km | 157.0 km | 7.4% |
+| q150_15 | 4,063 | 58 | 26.1 km | 110.2 km | 13.2% |
+| q100_10 | 6,071 | 39 | 21.1 km | 89.7 km | 17.5% |
+
+The Phase 2 q100_10 cells had a test oracle median of 152 km. With 3× the data, the floor of the finest cells drops to 90 km.
+
+## E8 — Phase 2 recipe on v2, and bottom-cropping (2026-12-20)
+
+All results are on v2 validation (photographers unseen). The head is an MLP with geo soft labels, τ = 40 km.
+
+| Run | Features | Val median km | Val ≤25 km | Val country | Val GeoScore |
+|---|---|---|---|---|---|
+| floor_medoid | – | 2,611 | – | 0.4% | – |
+| knn k1 | CLIP | 1,172 | 2.0% | 31.9% | 2,124 |
+| knn k20 vote | CLIP | 988 | 2.8% | 36.8% | 2,323 |
+| knn k20 vote | CLIP top-75% | 1,159 | 2.3% | 33.5% | 2,152 |
+| head q300_30 | CLIP | **753** | 3.4% | 41.5% | 2,601 |
+| head q150_15 | CLIP | 770 | 3.6% | 41.8% | 2,596 |
+| head q100_10 | CLIP | 757 | 3.8% | 42.7% | 2,611 |
+| head q300_30 | CLIP top-75% | 858 | 3.0% | 38.7% | 2,471 |
+| head q150_15 | CLIP top-75% | 879 | 3.4% | 39.0% | 2,448 |
+| head q100_10 | CLIP top-75% | 882 | 3.5% | 39.3% | 2,454 |
+| hybrid q300_30 + k100 | CLIP | 735 | 4.2% | 42.6% | 2,631 |
+| hybrid q100_10 + k100 | CLIP | **726** | **4.4%** | **43.7%** | **2,657** |
+
+**Findings:**
+- **Bottom-cropping hurts every method** (by 100–170 km median), even on photographers the model has never seen. The bottom quarter of a street-level frame holds real geographic signal: road surface, lane markings, kerbs. Removing it costs more than it gains against the car-bonnet shortcut. Fine-tuning therefore uses full frames (`crop_top: 1.0`) and relies on random crops and colour jitter instead.
+- Cell resolution matters little here; all three are within 17 km of each other. By the selection rule (validation median), q300_30 is chosen for fine-tuning. It is also the cheapest, with 2k classes.
+- Retrieval refinement still helps: 753 → 735 km with q300, and 726 km with q100.
+
+## E9 — Fine-tuning CLIP's last block (2026-12-20)
+
+**Setup:**
+- Config: `configs/v2_ft_clip_q300_30.yaml`.
+- Unfrozen: block 12 of 12, `ln_post` and `proj` (10.1M trainable parameters); the head is warm-started from `v2_clip_q300_30_mlp_geo40`.
+- Training: 3 passes over 270k images at batch 128, AdamW, OneCycle with LR 1e-5 for the backbone and 1e-4 for the head, geo soft labels τ = 40 km, AMP.
+- Augmentation: full frame, RandomResizedCrop (scale 0.5–1), colour jitter, no flip.
+- Cost: 65 min on an RTX 3050 Laptop, peak 1.26 GB VRAM, ~256 img/s.
+
+| Epoch | Val median | Val country |
+|---|---|---|
+| 0 (frozen start) | 753 km | 41.5% |
+| 1 | 754 km | 42.2% |
+| 2 | 756 km | 42.1% |
+| 3 (kept) | **745 km** | **42.8%** |
+
+Re-extracting all 350k images with the fine-tuned encoder (backbone `ft_v2_ft_clip_q300_30`) improves every method that uses its features:
+
+| Run (v2 val) | Frozen CLIP | Fine-tuned CLIP |
+|---|---|---|
+| knn k20 vote | 988 km / 36.8% | 946 km / 37.9% |
+| MLP head q100_10 | 757 km / 42.7% | 727 km / 44.1% |
+| hybrid (q300 head) k100 | 735 km / 42.6% | 731 km / 43.8% |
+| hybrid (q100 head) k100 | 726 km / 43.7% | **712 km / 44.8%** |
+
+**Findings:**
+- The gain is real but small, about 2–4% on the median. It came in the last pass, as the learning rate annealed.
+- More data (E7–E8) mattered far more than fine-tuning.
+- Fine-tuning improves the *features* themselves, not only the head: retrieval, which uses no head, also improves (988 → 946 km).
+
+**Engineering notes (Windows):**
+- The first two full runs crashed: pinned memory gave "CUDA error: resource already mapped", and 12 persistent loader workers hit the paging-file commit limit (error 1455).
+- Fixed by turning off `pin_memory`, making the workers non-persistent and using 4 workers.
+- Throughput was unchanged; the GPU is the bottleneck.
+
+## E10 — Phase 3 test evaluation (2026-12-20)
+
+Models were selected on v2 validation and evaluated on test **once**, with `scripts/evaluate_test.py`.
+- "Seen" / "unseen" means the test photographer does / does not appear in *that model's* training split.
+- The Phase 2 model trained on fewer photographers, so its unseen share is smaller (9.9% vs 17.0%).
+
+| Model | Test median | ≤25 km | ≤750 km | Country | GeoScore | Seen: median / country | Unseen: median / country |
+|---|---|---|---|---|---|---|---|
+| Phase 2 hybrid `clip_q100_10_mlp_geo40` k100 | 1,147 km | 5.5% | 43.0% | 45.3% | 2,314 | 948 km / 48.3% | 3,583 km / 17.4% |
+| v2 head `v2_clip_q300_30_mlp_geo40` | 862 km | 2.2% | 47.6% | 48.0% | 2,466 | 655 km / 52.3% | 2,419 km / 26.9% |
+| v2 hybrid `v2_clip_q100_10_mlp_geo40` k100 | 766 km | 9.6% | 49.7% | 51.8% | 2,603 | 540 km / 56.7% | 2,463 km / 28.1% |
+| **v2 fine-tuned hybrid `v2_ftfeat_q100_10_mlp_geo40` k100** | **690 km** | **10.5%** | **51.2%** | **53.2%** | **2,669** | 468 km / 58.2% | 2,428 km / 28.7% |
+
+**Findings:**
+- Phase 3 cut the test median by 40% (1,147 → 690 km) and nearly doubled ≤25 km hits (5.5% → 10.5%).
+- Most of the gain on *unseen* photographers came from more data plus photographer-grouped validation (17% → 28% country).
+- Fine-tuning helped seen photographers more (540 → 468 km) than unseen ones (2,463 → 2,428 km). The model is still learning some photographer-specific cues, and generalising to new photographers remains the main open problem.
+- The validation (712 km) and test (690 km) medians are now close. Photographer-grouped validation predicts test performance much better than Phase 2's sequence-grouped split did (243 km val vs 1,147 km test).

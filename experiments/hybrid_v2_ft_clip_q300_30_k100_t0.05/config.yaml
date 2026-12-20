@@ -1,0 +1,14 @@
+approach: hybrid classify-then-retrieve
+head: v2_ft_clip_q300_30
+k: 100
+temperature: 0.05
+split: val
+backbone: ft_v2_ft_clip_q300_30
+geocells: q300_30
+subset: osv5m_subset_v2
+_environment:
+  created_at: '2026-12-20T07:21:20+00:00'
+  git_commit: d6c9a6f
+  python: 3.14.7
+  torch: 2.11.0+cu128
+  gpu: NVIDIA GeForce RTX 3050 Laptop GPU

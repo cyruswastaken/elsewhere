@@ -19,7 +19,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from ml.evaluation.metrics import geo_metrics  # noqa: E402
 from ml.models.retrieval import KNNGeolocator  # noqa: E402
-from ml.training.data import load_split_data  # noqa: E402
+from ml.training.data import DEFAULT_SUBSET, load_split_data  # noqa: E402
 from ml.training.records import save_config, save_metrics  # noqa: E402
 
 
@@ -31,14 +31,16 @@ def main() -> int:
     p.add_argument("--radius-km", type=float, default=100.0)
     p.add_argument("--temperature", type=float, default=0.05)
     p.add_argument("--split", default="val", choices=["val", "test"])
+    p.add_argument("--subset", default=DEFAULT_SUBSET)
+    p.add_argument("--prefix", default="", help="run-name prefix, e.g. v2_")
     args = p.parse_args()
 
-    name = f"knn_{args.backbone}_k{args.k}_{args.method}"
+    name = f"{args.prefix}knn_{args.backbone}_k{args.k}_{args.method}"
     if args.method == "vote":
         name += f"_r{args.radius_km:g}_t{args.temperature:g}"
 
-    train = load_split_data(args.backbone, "train")
-    query = load_split_data(args.backbone, args.split)
+    train = load_split_data(args.backbone, "train", args.subset)
+    query = load_split_data(args.backbone, args.split, args.subset)
     knn = KNNGeolocator(train.x, train.lat, train.lon, train.country)
 
     t0 = time.perf_counter()

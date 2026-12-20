@@ -63,17 +63,16 @@ def evaluate_classifier(model, cells: Geocells, data: SplitData, device: str) ->
     return geo_metrics(plat, plon, data.lat, data.lon, cells.country(top_ids[:, 0]), data.country)
 
 
-def _geo_soft_targets(cells: Geocells, lat: np.ndarray, lon: np.ndarray, tau_km: float) -> torch.Tensor:
-    from ml.geo.distance import latlon_to_xyz, EARTH_RADIUS_KM
+def _batch_soft_targets(xyz: torch.Tensor, centroids_xyz: torch.Tensor, tau_km: float) -> torch.Tensor:
+    """Geographic soft labels for one batch, computed on the fly.
 
-    c = latlon_to_xyz(cells.classes["lat"].to_numpy(), cells.classes["lon"].to_numpy())
-    p = latlon_to_xyz(lat, lon)
-    cos = np.clip(p @ c.T, -1.0, 1.0)
-    dist = np.arccos(cos) * EARTH_RADIUS_KM                       # (N, C) great-circle km
-    logits = -dist / tau_km
-    logits -= logits.max(axis=1, keepdims=True)
-    t = np.exp(logits)
-    return torch.from_numpy((t / t.sum(axis=1, keepdims=True)).astype(np.float32))
+    Precomputing them for every image would need N x C floats (6.5 GB for
+    270k images x 6k cells), so each batch gets softmax(-distance / tau).
+    """
+    from ml.geo.distance import EARTH_RADIUS_KM
+
+    dist = torch.arccos((xyz @ centroids_xyz.T).clamp(-1, 1)) * EARTH_RADIUS_KM
+    return torch.softmax(-dist / tau_km, dim=1)
 
 
 def train_classifier(cells: Geocells, train: SplitData, val: SplitData, cfg: TrainConfig,
@@ -84,7 +83,13 @@ def train_classifier(cells: Geocells, train: SplitData, val: SplitData, cfg: Tra
 
     y = torch.from_numpy(cells.assign(train.lat, train.lon))
     x = torch.from_numpy(train.x)
-    soft = _geo_soft_targets(cells, train.lat, train.lon, cfg.geo_tau_km) if cfg.geo_tau_km > 0 else None
+    use_soft = cfg.geo_tau_km > 0
+    if use_soft:
+        from ml.geo.distance import latlon_to_xyz
+
+        pts_xyz = torch.from_numpy(latlon_to_xyz(train.lat, train.lon)).float()
+        centroids_xyz = torch.from_numpy(latlon_to_xyz(cells.classes["lat"].to_numpy(),
+                                                       cells.classes["lon"].to_numpy())).float().to(device)
 
     # Optional per-sample weights that down-weight over-represented countries.
     sample_w = None
@@ -109,7 +114,8 @@ def train_classifier(cells: Geocells, train: SplitData, val: SplitData, cfg: Tra
         for s in range(0, len(x), cfg.batch_size):
             b = perm[s:s + cfg.batch_size]
             logits = model(x[b].to(device))
-            target = soft[b].to(device) if soft is not None else y[b].to(device)
+            target = (_batch_soft_targets(pts_xyz[b].to(device), centroids_xyz, cfg.geo_tau_km)
+                      if use_soft else y[b].to(device))
             loss = ce(logits, target)
             if sample_w is not None:
                 loss = loss * sample_w[b].to(device)

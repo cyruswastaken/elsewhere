@@ -61,3 +61,32 @@ def test_hybrid_uses_classifier_to_reject_look_alikes():
 
     res = hybrid_predict(ConfidentFR(), knn, train_cells, l2_normalise(centres[:1]), "cpu", k=10)
     assert res.country[0] == "FR"
+
+
+def _identity(x):
+    return x
+
+
+def test_crop_top_keeps_upper_part_and_pickles():
+    import pickle
+
+    from PIL import Image
+
+    from ml.features.backbones import CropTopThen
+
+    im = Image.new("RGB", (800, 512))
+    im.paste((255, 0, 0), (0, 384, 800, 512))      # red "bonnet" in the bottom 25%
+    crop = pickle.loads(pickle.dumps(CropTopThen(0.75, _identity)))  # must survive DataLoader workers
+    out = crop(im)
+    assert out.size == (800, 384)
+    assert out.getpixel((400, 383)) != (255, 0, 0)
+
+
+def test_soft_targets_peak_at_nearest_cell():
+    from ml.geo.distance import latlon_to_xyz
+    from ml.training.finetune import soft_targets
+
+    centroids = torch.from_numpy(latlon_to_xyz([48.85, -33.87, 40.71], [2.35, 151.21, -74.0])).float()
+    t = soft_targets(torch.tensor([48.9]), torch.tensor([2.3]), centroids, tau_km=40.0)
+    assert torch.allclose(t.sum(1), torch.ones(1))
+    assert t.argmax().item() == 0 and t[0, 0] > 0.99

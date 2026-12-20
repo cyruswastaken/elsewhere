@@ -27,7 +27,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from ml.geo.geocells import Geocells  # noqa: E402
 from ml.models.heads import CellClassifier  # noqa: E402
 from ml.training.classifier import TrainConfig, evaluate_classifier, train_classifier  # noqa: E402
-from ml.training.data import GEOCELL_DIR, load_split_data  # noqa: E402
+from ml.training.data import DEFAULT_SUBSET, geocell_dir, load_split_data  # noqa: E402
 from ml.training.records import run_dir, save_config, save_metrics  # noqa: E402
 
 
@@ -35,7 +35,7 @@ def load_trained(name: str, device: str):
     """Rebuild a trained head and its geocells from experiments/<name>/."""
     d = run_dir(name)
     cfg = yaml.safe_load((d / "config.yaml").read_text(encoding="utf-8"))
-    cells = Geocells.load(GEOCELL_DIR / cfg["geocells"])
+    cells = Geocells.load(geocell_dir(cfg["geocells"], cfg.get("subset", DEFAULT_SUBSET)))
     ckpt = torch.load(d / "checkpoints" / "model.pt", map_location=device)
     tc = TrainConfig(**cfg.get("train", {}))
     model = CellClassifier(ckpt["dim"], cells.num_classes, tc.hidden, tc.dropout).to(device)
@@ -52,13 +52,14 @@ def main() -> int:
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     name = cfg["name"]
+    subset = cfg.get("subset", DEFAULT_SUBSET)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if not args.skip_train:
         tc = TrainConfig(**cfg.get("train", {}))
-        cells = Geocells.load(GEOCELL_DIR / cfg["geocells"])
-        train = load_split_data(cfg["backbone"], "train")
-        val = load_split_data(cfg["backbone"], "val")
+        cells = Geocells.load(geocell_dir(cfg["geocells"], subset))
+        train = load_split_data(cfg["backbone"], "train", subset)
+        val = load_split_data(cfg["backbone"], "val", subset)
         save_config(name, cfg)
         writer = SummaryWriter(PROJECT_ROOT / "runs" / name)
         t0 = time.perf_counter()
@@ -93,7 +94,7 @@ def main() -> int:
 
     if args.eval_test:
         _, cells, model = load_trained(name, device)
-        test = load_split_data(cfg["backbone"], "test")
+        test = load_split_data(cfg["backbone"], "test", subset)
         m = evaluate_classifier(model, cells, test, device)
         save_metrics(name, "test", m)
         print(f"{name} [TEST] median {m['median_km']:.0f} km | mean {m['mean_km']:.0f} km | "

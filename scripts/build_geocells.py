@@ -2,7 +2,7 @@
 
     python scripts/build_geocells.py --max-per-cell 250 --min-per-cell 20
 
-Writes data/processed/geocells/q<max>_<min>/ with classes.parquet,
+Writes data/processed/geocells/<subset>/q<max>_<min>/ with classes.parquet,
 leaves.parquet, config.json and stats.json. stats.json includes the "oracle"
 error: the error we would get on val/test if the classifier always picked the
 correct cell. No classifier using these cells can beat that floor, which is
@@ -24,8 +24,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from ml.geo.geocells import Geocells, QuadtreeConfig, oracle_error_km  # noqa: E402
 
-SUBSET = PROJECT_ROOT / "data" / "processed" / "osv5m_subset"
-OUT_ROOT = PROJECT_ROOT / "data" / "processed" / "geocells"
+from ml.training.data import DEFAULT_SUBSET, geocell_dir, subset_dir  # noqa: E402
 
 
 def main() -> int:
@@ -33,13 +32,15 @@ def main() -> int:
     p.add_argument("--max-per-cell", type=int, default=250)
     p.add_argument("--min-per-cell", type=int, default=20)
     p.add_argument("--max-depth", type=int, default=14)
+    p.add_argument("--subset", default=DEFAULT_SUBSET)
     args = p.parse_args()
 
     config = QuadtreeConfig(args.max_per_cell, args.min_per_cell, args.max_depth)
+    SUBSET = subset_dir(args.subset)
     train = pd.read_parquet(SUBSET / "train.parquet")
     cells = Geocells.fit(train["latitude"], train["longitude"], train["country"], config)
 
-    out_dir = OUT_ROOT / f"q{args.max_per_cell}_{args.min_per_cell}"
+    out_dir = geocell_dir(f"q{args.max_per_cell}_{args.min_per_cell}", args.subset)
     cells.save(out_dir)
 
     stats = {"config": config.__dict__, "num_classes": cells.num_classes,

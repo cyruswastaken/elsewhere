@@ -1,0 +1,14 @@
+name: v2_clip_top75_q150_15_mlp_geo40
+subset: osv5m_subset_v2
+backbone: clip_vitb32_top75
+geocells: q150_15
+train:
+  epochs: 30
+  batch_size: 512
+  lr: 0.001
+  weight_decay: 0.05
+  hidden: 1024
+  dropout: 0.3
+  label_smoothing: 0.0
+  geo_tau_km: 40
+  seed: 42

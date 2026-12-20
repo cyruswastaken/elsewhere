@@ -29,7 +29,46 @@ class Backbone:
     encode: Callable[[torch.Tensor], torch.Tensor]
 
 
+class CropTopThen:
+    """Keep only the top `fraction` of the image height, then apply `preprocess`.
+
+    Dashcam frames often show the vehicle's bonnet or a mount at the bottom;
+    those pixels identify the photographer, not the place (Phase 2, D13).
+    A class (not a lambda) so DataLoader workers on Windows can pickle it.
+    """
+
+    def __init__(self, fraction: float, preprocess: Callable):
+        self.fraction = fraction
+        self.preprocess = preprocess
+
+    def __call__(self, im):
+        w, h = im.size
+        return self.preprocess(im.crop((0, 0, w, int(round(h * self.fraction)))))
+
+
 def load_backbone(name: str, device: str = "cpu") -> Backbone:
+    # Variant "<base>_top75" = same model, applied to the top 75% of the frame.
+    if name.endswith("_top75"):
+        base = load_backbone(name[: -len("_top75")], device)
+        return Backbone(name, base.model, CropTopThen(0.75, base.preprocess), base.dim, base.encode)
+
+    # Fine-tuned encoder from scripts/finetune.py: "ft_<run name>".
+    if name.startswith("ft_"):
+        import open_clip
+        import yaml
+
+        from ml.training.data import EXPERIMENTS_DIR
+        from ml.training.finetune import eval_transform
+
+        run = EXPERIMENTS_DIR / name[3:]
+        cfg = yaml.safe_load((run / "config.yaml").read_text(encoding="utf-8"))
+        model = open_clip.create_model("ViT-B-32", pretrained=None)
+        state = torch.load(run / "checkpoints" / "visual.pt", map_location="cpu")
+        model.visual.load_state_dict({k: v.float() for k, v in state.items()})
+        visual = model.visual.to(device).eval()
+        crop = cfg.get("finetune", {}).get("crop_top", 0.75)
+        return Backbone(name, visual, eval_transform(crop), 512, visual)
+
     if name == "clip_vitb32":
         import open_clip
 

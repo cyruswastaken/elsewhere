@@ -2,12 +2,12 @@ approach: hybrid classify-then-retrieve
 head: clip_q100_10_mlp_geo40
 k: 100
 temperature: 0.05
-split: test
 backbone: clip_vitb32
+subset: osv5m_subset
 geocells: q100_10
 _environment:
-  created_at: '2026-12-19T19:25:36+00:00'
-  git_commit: 1127e2b
+  created_at: '2026-12-20T06:05:01+00:00'
+  git_commit: d6c9a6f
   python: 3.14.7
   torch: 2.11.0+cu128
   gpu: NVIDIA GeForce RTX 3050 Laptop GPU

@@ -1,0 +1,18 @@
+v2_ft_clip_q300_30: 270,000 train / 30,000 val images, 2056 cells
+epoch 0 (before fine-tuning): val median 753 km, country 0.415
+  epoch 1 step 500/6327 loss 3.924 (149 img/s)
+  epoch 1 step 1000/6327 loss 3.859 (160 img/s)
+  epoch 1 step 1500/6327 loss 3.818 (181 img/s)
+  epoch 1 step 2000/6327 loss 3.794 (192 img/s)
+epoch 1: val median 754 km, country 0.422, @25km 0.034, 25.2 min
+  epoch 2 step 2500/6327 loss 3.640 (234 img/s)
+  epoch 2 step 3000/6327 loss 3.626 (249 img/s)
+  epoch 2 step 3500/6327 loss 3.621 (248 img/s)
+  epoch 2 step 4000/6327 loss 3.616 (248 img/s)
+epoch 2: val median 756 km, country 0.421, @25km 0.034, 20.1 min
+  epoch 3 step 4500/6327 loss 3.534 (227 img/s)
+  epoch 3 step 5000/6327 loss 3.541 (253 img/s)
+  epoch 3 step 5500/6327 loss 3.539 (258 img/s)
+  epoch 3 step 6000/6327 loss 3.533 (256 img/s)
+epoch 3: val median 745 km, country 0.428, @25km 0.035, 19.5 min
+best epoch 3: val median 745 km, country 0.428; peak VRAM 1.26 GB, trainable parameters 10,115,336
